@@ -17,6 +17,7 @@ html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1
 #gl{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
 .hud{position:fixed;top:0;left:0;right:0;display:flex;justify-content:space-between;align-items:center;gap:8px;padding:12px 14px;background:linear-gradient(#0c0614ee,#0c061400);pointer-events:none;z-index:2}
 .hud b{font-family:Anton,sans-serif;font-weight:400;font-size:20px;letter-spacing:.5px}
+.snd{pointer-events:auto;min-height:44px;min-width:44px;padding:8px 12px;border-radius:999px;border:1.5px solid var(--line);background:#1a0f28e6;color:var(--ink);font:700 13px Montserrat,sans-serif;cursor:pointer}
 .hud .t{font-family:Anton,sans-serif;font-size:20px;color:var(--pink);text-shadow:0 0 10px #ff3c9688;white-space:nowrap}
 .hud small{display:block;color:var(--mute);font-weight:700;font-size:13px}
 .tip{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:#0c0614cc;border:1px solid var(--line);padding:6px 12px;border-radius:999px;font-size:13px;font-weight:700;color:var(--mute);z-index:2;pointer-events:none;white-space:nowrap;transition:opacity .6s}
@@ -68,7 +69,7 @@ video{width:100%;border-radius:16px;display:block;background:#000;box-shadow:0 0
 <body>
 <div id="load">Ouverture des loges…</div>
 <canvas id="gl"></canvas>
-<div class="hud"><div><b>Loges VIP</b><small id="prog">Cadenas 0 / 9</small></div><span class="t" id="timer">30:00</span></div>
+<div class="hud"><div><b>Loges VIP</b><small id="prog">Cadenas 0 / 9</small></div><div style="display:flex;align-items:center;gap:10px"><button class="snd" id="snd" type="button" aria-pressed="true">Son : oui</button><span class="t" id="timer">30:00</span></div></div>
 <div class="tip" id="tip">Glisse pour regarder autour · touche ce qui brille</div>
 <nav class="bar" id="bar" aria-label="Objets de la pièce"></nav>
 <div id="fade"></div>
@@ -289,7 +290,23 @@ function openP(k){
   }
 }
 function fail(t){const m=$('msg');m.className='msg bad';m.textContent=t;card.classList.remove('shake');void card.offsetWidth;card.classList.add('shake')}
+let amb=null,ac=null,sndOn=true;
+try{sndOn=localStorage.getItem('esc-snd')!=='0'}catch(e){}
+function sndLabel(){const b=$('snd');b.textContent=sndOn?'Son : oui':'Son : non';b.setAttribute('aria-pressed',String(sndOn))}
+function startAmb(){
+  if(!sndOn)return;
+  try{if(!amb){amb=new Audio('ambiance.mp3');amb.loop=true;amb.volume=.55}const v=document.querySelector('video');if(v&&!v.paused)return;const p=amb.play();if(p&&p.catch)p.catch(()=>{})}catch(e){}
+}
+function stopAmb(){try{if(amb)amb.pause()}catch(e){}}
+function chime(){
+  if(!sndOn)return;
+  try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();const t=ac.currentTime;[784,988,1319].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(0,t+i*.09);g.gain.linearRampToValueAtTime(.18,t+i*.09+.01);g.gain.exponentialRampToValueAtTime(.001,t+i*.09+.6);o.connect(g).connect(ac.destination);o.start(t+i*.09);o.stop(t+i*.09+.65)})}catch(e){}
+}
+$('snd').onclick=()=>{sndOn=!sndOn;try{localStorage.setItem('esc-snd',sndOn?'1':'0')}catch(e){}sndLabel();if(sndOn)startAmb();else stopAmb()};
+sndLabel();
+addEventListener('pointerdown',()=>{if(!amb||amb.paused)startAmb()},{passive:true});
 function solve(k){
+  chime();
   const m=$('msg');m.className='msg good';
   if(k==='porte'){m.textContent='La porte s\'ouvre…';setTimeout(()=>{close();st.done=true;save();bar();openDoor()},900);return}
   m.textContent=`Cadenas ouvert ! Tu récupères la lettre ${P[k].letter}.`;
@@ -301,9 +318,10 @@ function openDoor(){faceTo('porte');tp=-.05;doorAnim=performance.now();setTimeou
 function showWin(){
   ov.classList.add('on');
   card.innerHTML=`<p class="step">Accès backstage accordé</p><h2>Bravo Mathilde, tu t'es évadée !</h2><p>Ton cadeau de Noël t'attend. Monte le son et lance la vidéo.</p>
-  <video src="cadeau.mp4" poster="poster.jpg" controls playsinline preload="metadata"></video>
+  <video id="vid" src="cadeau.mp4" poster="poster.jpg" controls playsinline preload="metadata"></video>
   <div class="ticket"><strong>1 journée shopping + resto à midi</strong>Boutiques, resto et date : c'est toi qui choisis. Joyeux Noël !</div>
   <button class="small" id="again" type="button">Rejouer depuis le début</button>`;
+  $('vid').addEventListener('play',stopAmb);$('vid').addEventListener('pause',startAmb);$('vid').addEventListener('ended',startAmb);
   $('again').onclick=()=>{st={start:Date.now(),solved:[],hints:{},done:false};save();door.rotation.y=0;cam.position.set(0,1.6,.6);close();bar();intro()};
 }
 function intro(){
@@ -313,7 +331,7 @@ function intro(){
   <p>Fouille la pièce : chaque objet qui brille cache une énigme sur Harry Styles et une lettre. Avec les 9 lettres, trouve le mot qui ouvre la porte.</p>
   <p style="color:var(--mute);font-size:14px">Glisse le doigt pour regarder autour de toi, touche les objets ou utilise la barre du bas.</p>
   <div class="row"><button class="go" id="go" type="button">Entrer dans la loge</button></div>`;
-  $('go').onclick=()=>{if(!st.start){st.start=Date.now();save()}close()};
+  $('go').onclick=()=>{if(!st.start){st.start=Date.now();save()}close();startAmb()};
 }
 const tick=()=>{const el=$('timer');if(st.done){el.textContent='SHOW !';return}if(!st.start){el.textContent='30:00';return}const left=Math.max(0,1800-Math.floor((Date.now()-st.start)/1000));el.textContent=left?`${String(Math.floor(left/60)).padStart(2,'0')}:${String(left%60).padStart(2,'0')}`:'Le public attend !'};
 setInterval(tick,1000);
